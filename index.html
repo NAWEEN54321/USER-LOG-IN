@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>User Login</title>
+<style>
+  :root{--bg:#071022;--card:#0b1220;--accent:#60a5fa;--muted:#94a3b8}
+  body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:Inter,system-ui,Segoe UI,Roboto,'Noto Sans',sans-serif;background:linear-gradient(180deg,#04101a,#081827);color:#e6eef8}
+  .card{width:min(420px,94%);background:var(--card);padding:20px;border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.6)}
+  h1{margin:0 0 8px;font-size:18px}
+  input{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);margin-bottom:10px;background:transparent;color:inherit}
+  button{padding:10px 12px;border-radius:8px;border:0;background:var(--accent);color:#072034;font-weight:700;cursor:pointer}
+  .link{display:inline-block;margin-top:10px;color:var(--muted);font-size:13px}
+  .status{margin-top:10px;color:var(--muted);font-size:14px}
+  .danger{background:#ef4444;color:white}
+  .muted{color:var(--muted)}
+</style>
+</head>
+<body>
+  <div class="card" id="card">
+    <h1>User Login</h1>
+    <p class="muted">Admin එකෙන් ලබාදුන් temporary password භාවිතයෙන් login වන්න. Password 60 විනාඩි valid වේ.</p>
+
+    <input id="pwInput" placeholder="Temporary password" autocomplete="off" />
+    <div style="display:flex;gap:8px">
+      <button id="loginBtn">Login</button>
+      <button id="clearBtn" class="danger">Clear Temp Data</button>
+    </div>
+
+    <div class="status" id="status">Status: —</div>
+    <div class="status" id="countdown">—</div>
+    <div class="link"><a href="admin.html" style="color:var(--muted);text-decoration:none">Go to Admin Panel</a></div>
+  </div>
+
+<script>
+// ====== CONFIG ======
+const TEMP_KEY = 'temp_password_demo';
+const SESSION_KEY = 'session_demo';
+const REDIRECT_URL = 'https://2cm.es/1bErU'; // provided by you
+
+// ====== HELPERS ======
+function nowMs(){ return Date.now(); }
+function loadTemp(){ try{return JSON.parse(localStorage.getItem(TEMP_KEY)); }catch(e){return null;} }
+function saveTemp(obj){ localStorage.setItem(TEMP_KEY, JSON.stringify(obj)); }
+function clearTemp(){ localStorage.removeItem(TEMP_KEY); }
+function loadSession(){ try{return JSON.parse(localStorage.getItem(SESSION_KEY)); }catch(e){return null;} }
+function saveSession(obj){ localStorage.setItem(SESSION_KEY, JSON.stringify(obj)); }
+function clearSession(){ localStorage.removeItem(SESSION_KEY); }
+function expired(ts){ return !ts || nowMs() > ts; }
+function formatRemaining(ts){
+  const s = Math.max(0, Math.floor((ts - nowMs())/1000));
+  const m = Math.floor(s/60), sec = s%60;
+  return `${m}m ${sec}s`;
+}
+
+// ====== UI ======
+const statusEl = document.getElementById('status');
+const cdEl = document.getElementById('countdown');
+const pwInput = document.getElementById('pwInput');
+const loginBtn = document.getElementById('loginBtn');
+const clearBtn = document.getElementById('clearBtn');
+
+function updateUI(){
+  const temp = loadTemp();
+  const sess = loadSession();
+
+  // If session active and not expired -> auto-redirect
+  if(sess && !expired(sess.expiresAt)){
+    statusEl.innerText = 'Status: Session active — redirecting...';
+    // continue to redirect (in case user landed here)
+    setTimeout(()=> { window.location.href = REDIRECT_URL; }, 500);
+    return;
+  } else if(sess && expired(sess.expiresAt)){
+    // session expired -> clear and show message
+    clearSession();
+    statusEl.innerText = 'Status: Previous session expired.';
+  }
+
+  // Show temp password status
+  if(!temp || expired(temp.expiresAt)){
+    statusEl.innerText = 'Status: No active temporary password / expired.';
+    cdEl.innerText = '—';
+  } else {
+    statusEl.innerText = 'Status: Temporary password is active.';
+    cdEl.innerText = 'Expires in ' + formatRemaining(temp.expiresAt);
+  }
+}
+
+// countdown tick
+setInterval(() => {
+  const temp = loadTemp();
+  const sess = loadSession();
+  if(sess){
+    if(expired(sess.expiresAt)){
+      clearSession();
+      statusEl.innerText = 'Status: Session expired — please login again.';
+      cdEl.innerText = '—';
+    } else{
+      const remaining = formatRemaining(sess.expiresAt);
+      statusEl.innerText = 'Status: Session active (auto-redirecting...)';
+      cdEl.innerText = 'Session expires in ' + remaining;
+    }
+  } else if(temp){
+    if(expired(temp.expiresAt)){
+      clearTemp();
+      statusEl.innerText = 'Status: Temp password expired.';
+      cdEl.innerText = '—';
+    } else {
+      cdEl.innerText = 'Temp password expires in ' + formatRemaining(temp.expiresAt);
+    }
+  }
+}, 1000);
+
+// ====== LOGIN ======
+loginBtn.addEventListener('click', ()=>{
+  const given = pwInput.value.trim();
+  if(!given){ alert('Password එක ඇතුල් කරන්න'); return; }
+  const temp = loadTemp();
+  if(!temp || expired(temp.expiresAt)){
+    alert('Temporary password expired or not found. Please contact admin.');
+    return;
+  }
+  if(given === temp.raw){
+    // success -> create session (60 minutes from now) and redirect
+    const sessionExpires = nowMs() + 60*60*1000; // 60 min
+    saveSession({ startedAt: nowMs(), expiresAt: sessionExpires });
+    alert('Login success — redirecting now.');
+    // redirect to the provided URL
+    window.location.href = REDIRECT_URL;
+  } else {
+    alert('Incorrect password.'); pwInput.value='';
+  }
+});
+
+// clear stored data
+clearBtn.addEventListener('click', ()=>{
+  if(confirm('Clear stored temp password AND session from this browser?')) {
+    clearTemp(); clearSession();
+    updateUI();
+    alert('Cleared.');
+  }
+});
+
+// initial UI
+document.addEventListener('DOMContentLoaded', updateUI);
+</script>
+</body>
+</html>
